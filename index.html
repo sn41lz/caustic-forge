@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caustic Forge: design a lens that projects your drawing</title>
+<meta name="description" content="Draw a shape, watch an optimiser sculpt an acrylic lens that projects it, and download a printable STL. Runs entirely in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23141412'/%3E%3Cpath d='M10 4Q26 16 10 28Z' fill='%23f6f4ee'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <h1>Caustic Forge</h1>
+  <p>Draw a shape. The solver sculpts a clear slab that bends plain light into it, then exports the slab as a printable STL.</p>
+  <a href="https://github.com/sn41lz/caustic-forge">Source on GitHub</a>
+</header>
+
+<main>
+  <section class="plates" aria-label="Design">
+    <article class="plate">
+      <h2>Target</h2>
+      <canvas id="target" class="view" width="512" height="512" aria-label="Target drawing. Drag to draw; ink marks where light should land."></canvas>
+      <p class="caption">Drag to draw. Ink is where light should land.</p>
+      <div class="under">
+        <div class="five" role="group" aria-label="Preset shapes">
+          <button type="button" data-preset="heart">Heart</button>
+          <button type="button" data-preset="star">Star</button>
+          <button type="button" data-preset="ring">Ring</button>
+          <button type="button" data-preset="slits">Slits</button>
+          <button type="button" data-preset="spiral">Spiral</button>
+        </div>
+        <form id="text-form" class="textline">
+          <label for="text">Text</label>
+          <input id="text" type="text" value="HI" maxlength="6" autocomplete="off" spellcheck="false">
+          <button type="submit">Set text</button>
+        </form>
+        <div class="five" role="group" aria-label="Drawing tools">
+          <button type="button" id="draw" aria-pressed="true">Draw</button>
+          <button type="button" id="erase" aria-pressed="false">Erase</button>
+          <button type="button" id="clear">Clear</button>
+          <button type="button" id="invert">Invert</button>
+          <button type="button" id="upload">Image</button>
+        </div>
+        <input id="file" type="file" accept="image/*" hidden>
+      </div>
+    </article>
+
+    <article class="plate">
+      <h2 id="lens-title">Lens relief</h2>
+      <canvas id="lens" class="view" width="512" height="512" role="img" aria-label="Height map of the sculpted lens surface"></canvas>
+      <p class="caption" id="lens-caption">Flat slab</p>
+      <canvas id="profile" class="under plot" role="img" aria-label="Cross-section of the lens through its centre"></canvas>
+    </article>
+
+    <article class="plate bench">
+      <h2 id="screen-title">Projection on the wall</h2>
+      <canvas id="screen" class="view" width="512" height="512" role="img" aria-label="Simulated light pattern on the screen"></canvas>
+      <p class="caption" id="screen-caption">Uniform beam</p>
+      <canvas id="cut" class="under plot" role="img" aria-label="Irradiance along the central row, simulated and target"></canvas>
+    </article>
+  </section>
+
+  <section class="controls" aria-label="Controls">
+    <fieldset>
+      <legend>Model</legend>
+      <div class="two" role="group" aria-label="Optical model">
+        <button type="button" id="mode-refractive" aria-pressed="true">Refractive lens</button>
+        <button type="button" id="mode-wave" aria-pressed="false">Wave hologram</button>
+      </div>
+      <label class="row" for="material"><span>Material</span>
+        <select id="material">
+          <option value="1.49">PMMA acrylic, n 1.49</option>
+          <option value="1.50">SLA clear resin, n 1.50</option>
+          <option value="1.52">Crown glass, n 1.52</option>
+        </select>
+      </label>
+      <label class="row" for="wavelength" id="wavelength-row" hidden><span>Laser</span>
+        <select id="wavelength">
+          <option value="532">Green, 532 nm</option>
+          <option value="633">HeNe red, 633 nm</option>
+          <option value="450">Blue, 450 nm</option>
+        </select>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>Geometry</legend>
+      <div class="slider">
+        <label for="throw" id="throw-label">Throw f</label><output id="throw-out" for="throw"></output>
+        <input id="throw" type="range">
+      </div>
+      <div class="slider">
+        <label for="size" id="size-label">Lens size</label><output id="size-out" for="size"></output>
+        <input id="size" type="range">
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Solver</legend>
+      <div class="three">
+        <button type="button" id="run" class="primary">Sculpt</button>
+        <button type="button" id="pause" disabled>Pause</button>
+        <button type="button" id="reset">Reset</button>
+      </div>
+      <progress id="progress" max="1" value="0" aria-label="Solver progress"></progress>
+      <p id="status" role="status"></p>
+    </fieldset>
+    <fieldset>
+      <legend>Export</legend>
+      <button type="button" id="stl" class="primary">Download STL</button>
+      <button type="button" id="report">Download SVG report</button>
+    </fieldset>
+  </section>
+
+  <dl class="readout" aria-label="Convergence">
+    <div><dt>Iteration</dt><dd id="r-iter">0</dd></div>
+    <div><dt>Pearson r</dt><dd id="r-corr">0.0000</dd></div>
+    <div><dt>PSNR</dt><dd id="r-psnr">0.00 dB</dd></div>
+    <div><dt>Relief Δh</dt><dd id="r-relief">0.000 mm</dd></div>
+    <div><dt id="r-cons-label">Light conserved</dt><dd id="r-cons">100.0 %</dd></div>
+    <div><dt>Light on screen</dt><dd id="r-screen">100.0 %</dd></div>
+  </dl>
+
+  <section id="bench-section" class="section">
+    <h2>Side view, to scale</h2>
+    <canvas id="rays" role="img" aria-label="Side view of rays passing from the lens to the screen"></canvas>
+    <p class="caption">128 rays entering along the lens's central row, traced through the current surface. Light travels left to right.</p>
+  </section>
+
+  <section class="notes">
+    <h2>What is simulated, and what is not</h2>
+    <div class="columns">
+      <div>
+        <h3>Refractive lens</h3>
+        <p>Every ray follows the exact vector form of Snell's law at the curved face and flies to the screen in 3D. Nothing is paraxial or thin-lens in the final optimisation. The beam enters the flat face head-on, so slab thickness does not bend it.</p>
+        <p>The optimiser uses 65,536 rays per step. When it finishes, the lens is re-traced with 1,048,576 rays and the readouts switch to that check.</p>
+      </div>
+      <div>
+        <h3>Left out</h3>
+        <p>Surface reflections cost about 8 % of the light and are not drawn. Absorption, scattering, dispersion and, in lens mode, diffraction are ignored. The hologram mode is scalar wave optics with an ideal thin mask.</p>
+        <p>“Light conserved” is an energy ledger for the simulation: light on screen, past its edge, or trapped by total internal reflection. It is not a promise about a real print.</p>
+      </div>
+      <div>
+        <h3>Making one</h3>
+        <p>Use a small, distant light source. The Sun is 0.53° wide, which blurs the picture by about 1.9 mm at a 200 mm throw, so a longer throw needs a larger lens to stay sharp.</p>
+        <p>Print flat side down in clear resin with the thinnest layers available. Sand and polish until the surface looks wet: layer steps scatter light, and heavy sanding flattens the relief that forms the image.</p>
+        <p>Shine the light into the flat face. The STL is oriented so the picture reads correctly on a wall, seen from the lamp side.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>MIT licence, Sergi Espí Zamora. Your drawings and images never leave this page.</footer>
+</body>
+</html>

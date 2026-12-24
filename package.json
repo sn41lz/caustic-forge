@@ -1,0 +1,18 @@
+{
+  "name": "caustic-forge",
+  "version": "1.0.0",
+  "description": "Design a lens that projects your drawing: inverse caustics and phase holograms in the browser, with watertight STL export.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Sergi Espí Zamora",
+  "homepage": "https://sn41lz.github.io/caustic-forge/",
+  "repository": { "type": "git", "url": "git+https://github.com/sn41lz/caustic-forge.git" },
+  "bin": { "caustic-forge": "cli.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "demo": "node cli.mjs --preset heart --out-stl out/heart-lens.stl --out-svg assets/caustic-demo.svg"
+  },
+  "keywords": ["caustics", "optics", "optimal-transport", "monge-ampere", "differentiable-rendering", "holography", "stl", "3d-printing"]
+}
